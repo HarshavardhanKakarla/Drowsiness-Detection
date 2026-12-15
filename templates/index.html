@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Driver Drowsiness Detection</title>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --surface-subtle: #f1f3f5;
+      --border: #e2e8f0;
+      --text: #111827;
+      --text-secondary: #6b7280;
+      --primary: #111827;
+      --primary-hover: #1f2937;
+      --ok-bg: #f0fdf4;
+      --ok-text: #166534;
+      --ok-border: #bbf7d0;
+      --warn-bg: #fffbeb;
+      --warn-text: #92400e;
+      --warn-border: #fde68a;
+      --danger-bg: #fef2f2;
+      --danger-text: #991b1b;
+      --danger-border: #fecaca;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 20px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 840px) {
+      .layout { grid-template-columns: 1fr; }
+      .layout > main.panel { order: -1; }
+      .container { padding: 14px 12px; }
+      .topbar-inner { padding: 12px; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+
+    .panel-title {
+      margin: 0 0 16px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .field-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      margin-bottom: 6px;
+    }
+
+    .field-value {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    .checkbox-row input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 8px 16px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-danger {
+      background: #ffffff;
+      border-color: var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger-bg);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-block { width: 100%; }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+    }
+
+    .status-bar.ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border-color: var(--ok-border);
+    }
+
+    .status-bar.warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border-color: var(--warn-border);
+    }
+
+    .status-bar.danger {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border-color: var(--danger-border);
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .metric-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--bg);
+    }
+
+    .metric-label {
+      font-size: 0.72rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+    }
+
+    .metric-val {
+      font-size: 1.25rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      max-height: min(460px, 58vh);
+      background: #111827;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+    }
+
+    .viewport img,
+    .viewport video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .placeholder {
+      color: #9ca3af;
+      font-size: 0.875rem;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .file-input {
+      max-width: 100%;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    .hidden { display: none !important; }
+    .sr-video {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>Driver Drowsiness Detection</h1>
+        <p>Real-time EAR &amp; MAR facial landmark monitoring</p>
+      </div>
+      <div class="segmented" role="tablist">
+        <button class="seg-btn active" id="tabWebcam" type="button">Live Webcam</button>
+        <button class="seg-btn" id="tabImage" type="button">Image Upload</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="layout">
+      <aside class="panel">
+        <h2 class="panel-title">Detection Settings</h2>
+
+        <div class="field">
+          <div class="field-header">
+            <label for="earThresh">EAR Threshold</label>
+            <span class="field-value" id="earVal">0.30</span>
+          </div>
+          <input type="range" id="earThresh" min="0.10" max="0.60" step="0.01" value="0.30" />
+        </div>
+
+        <div class="field">
+          <div class="field-header">
+            <label for="marThresh">MAR Threshold</label>
+            <span class="field-value" id="marVal">0.60</span>
+          </div>
+          <input type="range" id="marThresh" min="0.30" max="1.00" step="0.01" value="0.60" />
+        </div>
+
+        <div class="field">
+          <div class="field-header">
+            <label for="consecFrames">Drowsiness Frames</label>
+            <span class="field-value" id="consecVal">15</span>
+          </div>
+          <input type="range" id="consecFrames" min="1" max="60" step="1" value="15" />
+        </div>
+
+        <div class="field">
+          <div class="field-header">
+            <label for="yawnFrames">Yawn Frames</label>
+            <span class="field-value" id="yawnVal">10</span>
+          </div>
+          <input type="range" id="yawnFrames" min="1" max="60" step="1" value="10" />
+        </div>
+
+        <label class="checkbox-row">
+          <span>Audio Alert</span>
+          <input type="checkbox" id="audioEnabled" checked />
+        </label>
+
+        <label class="checkbox-row" style="border-top:none; padding-top:0;">
+          <span>Landmark Overlay</span>
+          <input type="checkbox" id="overlayEnabled" />
+        </label>
+
+        <button id="resetBtn" type="button" class="btn btn-block">Reset Session</button>
+      </aside>
+
+      <main class="panel">
+        <div id="statusBanner" class="status-bar">
+          <span>Ready — Start webcam or upload an image</span>
+        </div>
+
+        <div class="metrics">
+          <div class="metric-box">
+            <div class="metric-label">EAR</div>
+            <div class="metric-val" id="mEar">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">MAR</div>
+            <div class="metric-val" id="mMar">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Blinks</div>
+            <div class="metric-val" id="mBlinks">0</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Yawns</div>
+            <div class="metric-val" id="mYawns">0</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Drowsy Events</div>
+            <div class="metric-val" id="mEvents">0</div>
+          </div>
+        </div>
+
+        <section id="webcamSection">
+          <div class="viewport">
+            <video id="rawVideo" autoplay playsinline muted class="sr-video"></video>
+            <img id="annotatedView" alt="Annotated webcam feed" class="hidden" />
+            <span id="webcamPlaceholder" class="placeholder">Camera is off</span>
+          </div>
+          <canvas id="captureCanvas" class="hidden"></canvas>
+          <div class="toolbar">
+            <div style="display:flex; gap:8px;">
+              <button id="startCamBtn" type="button" class="btn btn-primary">Start Camera</button>
+              <button id="stopCamBtn" type="button" class="btn btn-danger" disabled>Stop Camera</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="imageSection" class="hidden">
+          <div class="viewport">
+            <img id="uploadedResult" alt="Processed image" class="hidden" />
+            <span id="imagePlaceholder" class="placeholder">No image selected</span>
+          </div>
+          <div class="toolbar">
+            <input type="file" id="imageInput" class="file-input" accept="image/png,image/jpeg" />
+            <button id="analyzeImgBtn" type="button" class="btn btn-primary" disabled>Analyze Image</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+    let stream = null;
+    let running = false;
+    let lastBeepAt = 0;
+    let audioCtx = null;
+
+    const el = (id) => document.getElementById(id);
+
+    [
+      ["earThresh", "earVal", (v) => Number(v).toFixed(2)],
+      ["marThresh", "marVal", (v) => Number(v).toFixed(2)],
+      ["consecFrames", "consecVal", (v) => v],
+      ["yawnFrames", "yawnVal", (v) => v],
+    ].forEach(([inputId, labelId, fmt]) => {
+      el(inputId).addEventListener("input", () => {
+        el(labelId).textContent = fmt(el(inputId).value);
+      });
+    });
+
+    el("tabWebcam").addEventListener("click", () => {
+      el("tabWebcam").classList.add("active");
+      el("tabImage").classList.remove("active");
+      el("webcamSection").classList.remove("hidden");
+      el("imageSection").classList.add("hidden");
+    });
+
+    el("tabImage").addEventListener("click", () => {
+      stopCamera();
+      el("tabImage").classList.add("active");
+      el("tabWebcam").classList.remove("active");
+      el("imageSection").classList.remove("hidden");
+      el("webcamSection").classList.add("hidden");
+    });
+
+    function playBeep() {
+      if (!el("audioEnabled").checked) return;
+      const now = Date.now();
+      if (now - lastBeepAt < 1200) return;
+      lastBeepAt = now;
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 800;
+        gain.gain.value = 0.12;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.35);
+      } catch (_) {}
+    }
+
+    function updateMetrics(data) {
+      el("mEar").textContent = data.ear.toFixed(3);
+      el("mMar").textContent = data.mar.toFixed(3);
+      el("mBlinks").textContent = data.total_blinks;
+      el("mYawns").textContent = data.total_yawns;
+      el("mEvents").textContent = data.drowsiness_events;
+
+      const banner = el("statusBanner");
+      banner.className = "status-bar";
+      if (!data.face_detected) {
+        banner.textContent = "No face detected";
+      } else if (data.drowsy) {
+        banner.classList.add("danger");
+        banner.textContent = "Drowsiness Detected";
+        playBeep();
+      } else if (data.yawn) {
+        banner.classList.add("warn");
+        banner.textContent = "Yawning Detected";
+        playBeep();
+      } else {
+        banner.classList.add("ok");
+        banner.textContent = "Awake — Normal";
+      }
+    }
+
+    function currentConfig() {
+      return {
+        session_id: sessionId,
+        ear_thresh: parseFloat(el("earThresh").value),
+        mar_thresh: parseFloat(el("marThresh").value),
+        consec_frames: parseInt(el("consecFrames").value, 10),
+        yawn_frames: parseInt(el("yawnFrames").value, 10),
+      };
+    }
+
+    async function processLoop() {
+      if (!running) return;
+      const video = el("rawVideo");
+      const canvas = el("captureCanvas");
+      if (video.readyState >= 2) {
+        const showOverlay = el("overlayEnabled").checked;
+        if (showOverlay) {
+          video.classList.add("sr-video");
+        } else {
+          video.classList.remove("sr-video");
+          el("annotatedView").classList.add("hidden");
+        }
+
+        const w = 480;
+        const h = Math.round((video.videoHeight / video.videoWidth) * w) || 360;
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d").drawImage(video, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
+
+        try {
+          const res = await fetch("/api/process_frame", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image: dataUrl, return_image: showOverlay, ...currentConfig() }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (showOverlay && data.image) {
+              el("annotatedView").src = data.image;
+              el("annotatedView").classList.remove("hidden");
+            }
+            el("webcamPlaceholder").classList.add("hidden");
+            updateMetrics(data);
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      if (running) setTimeout(processLoop, 150);
+    }
+
+    el("startCamBtn").addEventListener("click", async () => {
+      const banner = el("statusBanner");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        banner.className = "status-bar danger";
+        banner.textContent = "Camera API requires HTTPS (or localhost).";
+        return;
+      }
+
+      try {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+        } catch (constraintErr) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+
+        const video = el("rawVideo");
+        video.srcObject = stream;
+        await video.play();
+        video.classList.remove("sr-video");
+        el("webcamPlaceholder").classList.add("hidden");
+        running = true;
+        el("startCamBtn").disabled = true;
+        el("stopCamBtn").disabled = false;
+        banner.className = "status-bar";
+        banner.textContent = "Starting camera...";
+        processLoop();
+      } catch (err) {
+        banner.className = "status-bar danger";
+        if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+          banner.textContent = "Camera permission denied. Allow camera access in browser settings.";
+        } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
+          banner.textContent = "No camera device found.";
+        } else if (err.name === "NotReadableError") {
+          banner.textContent = "Camera is already in use by another application.";
+        } else {
+          banner.textContent = "Unable to access camera: " + (err.message || err.name);
+        }
+      }
+    });
+
+    function stopCamera() {
+      running = false;
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      el("rawVideo").classList.add("sr-video");
+      el("annotatedView").classList.add("hidden");
+      el("webcamPlaceholder").classList.remove("hidden");
+      el("startCamBtn").disabled = false;
+      el("stopCamBtn").disabled = true;
+    }
+
+    el("stopCamBtn").addEventListener("click", stopCamera);
+
+    el("imageInput").addEventListener("change", () => {
+      el("analyzeImgBtn").disabled = !el("imageInput").files.length;
+    });
+
+    el("analyzeImgBtn").addEventListener("click", async () => {
+      const file = el("imageInput").files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      const cfg = currentConfig();
+      Object.entries(cfg).forEach(([k, v]) => fd.append(k, String(v)));
+
+      el("analyzeImgBtn").disabled = true;
+      try {
+        const res = await fetch("/api/process_frame", { method: "POST", body: fd });
+        const data = await res.json();
+        if (res.ok) {
+          el("uploadedResult").src = data.image;
+          el("uploadedResult").classList.remove("hidden");
+          el("imagePlaceholder").classList.add("hidden");
+          updateMetrics(data);
+        }
+      } finally {
+        el("analyzeImgBtn").disabled = false;
+      }
+    });
+
+    el("resetBtn").addEventListener("click", async () => {
+      await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      el("mBlinks").textContent = "0";
+      el("mYawns").textContent = "0";
+      el("mEvents").textContent = "0";
+      el("statusBanner").className = "status-bar";
+      el("statusBanner").textContent = "Session reset";
+    });
+  </script>
+</body>
+</html>

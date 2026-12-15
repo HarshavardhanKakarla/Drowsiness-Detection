@@ -1,7 +1,10 @@
 import cv2
 import numpy as np
 import mediapipe as mp
-import pygame
+try:
+    import pygame
+except ImportError:
+    pygame = None
 import time
 import threading
 import os
@@ -51,13 +54,17 @@ class StandaloneDrowsinessDetector:
         self.alert_active = False
         
         # Initialize pygame for audio
-        try:
-            pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
-            self.create_alert_sound()
-            self.audio_available = True
-            print("✓ Audio system initialized")
-        except:
-            print("⚠ Audio system not available")
+        if pygame is not None:
+            try:
+                pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
+                self.create_alert_sound()
+                self.audio_available = True
+                print("✓ Audio system initialized")
+            except Exception:
+                print("⚠ Audio system not available")
+                self.audio_available = False
+        else:
+            print("⚠ pygame not installed; audio alerts disabled")
             self.audio_available = False
             
         # Session tracking
@@ -368,7 +375,7 @@ class StandaloneDrowsinessDetector:
             # Cleanup
             cap.release()
             cv2.destroyAllWindows()
-            if self.audio_available:
+            if self.audio_available and pygame is not None:
                 pygame.mixer.quit()
             
             # Save final session data
