@@ -1,3 +1,12 @@
+---
+title: Drowsiness Detection
+emoji: 🚗
+colorFrom: gray
+colorTo: slate
+sdk: docker
+app_port: 7860
+---
+
 # Drowsiness Detection
 
 A Python computer-vision project that estimates eye and mouth movement from facial landmarks to flag possible drowsiness and yawning. It includes a responsive **Flask** web interface for live browser webcam and image uploads (ready for free deployment on Render), a standalone OpenCV webcam application, and tools for reviewing saved session data.
@@ -99,9 +108,18 @@ python detect_alone.py
 
 The application opens the default local camera. Use `q` to quit, `s` to save the current session, or `r` to reset the session totals and recorded data. On shutdown it releases the camera and saves a final session.
 
-## Deploy Online (Render Free Tier)
+## Deploy Online
 
-This repository includes `render.yaml`, `Procfile`, and `runtime.txt` configured for Render:
+### Hugging Face Spaces (Recommended — 16 GB RAM Free)
+
+This repository includes a `Dockerfile` and Hugging Face Space metadata (`sdk: docker`, `app_port: 7860`):
+
+1. Create a new **Space** on [huggingface.co/new-space](https://huggingface.co/new-space) with **Docker** SDK and **CPU basic (free)**.
+2. Push this repository to your Space's Git remote (or import it from GitHub).
+
+### Render Free Tier
+
+This repository also includes `render.yaml`, `Procfile`, and `.python-version` (`3.11.11`):
 
 1. Push the repository to GitHub.
 2. In the [Render Dashboard](https://dashboard.render.com/), choose **New + → Blueprint** (or **Web Service**) and connect this repository.
