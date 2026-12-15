@@ -129,9 +129,7 @@
       color: var(--text-secondary);
     }
 
-    .field {
-      margin-bottom: 16px;
-    }
+    .field { margin-bottom: 16px; }
 
     .field-header {
       display: flex;
@@ -188,9 +186,7 @@
       transition: background 0.15s, border-color 0.15s;
     }
 
-    .btn:hover:not(:disabled) {
-      background: var(--surface-subtle);
-    }
+    .btn:hover:not(:disabled) { background: var(--surface-subtle); }
 
     .btn-primary {
       background: var(--primary);
@@ -198,9 +194,7 @@
       color: #ffffff;
     }
 
-    .btn-primary:hover:not(:disabled) {
-      background: var(--primary-hover);
-    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
 
     .btn-danger {
       background: #ffffff;
@@ -208,9 +202,7 @@
       color: var(--danger-text);
     }
 
-    .btn-danger:hover:not(:disabled) {
-      background: var(--danger-bg);
-    }
+    .btn-danger:hover:not(:disabled) { background: var(--danger-bg); }
 
     .btn:disabled {
       opacity: 0.45;
@@ -295,16 +287,21 @@
       margin-bottom: 14px;
     }
 
-    .viewport img,
-    .viewport video {
+    .viewport video,
+    .viewport canvas {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: contain;
     }
 
+    .viewport canvas { pointer-events: none; }
+
     .placeholder {
       color: #9ca3af;
       font-size: 0.875rem;
+      z-index: 1;
     }
 
     .toolbar {
@@ -322,13 +319,6 @@
     }
 
     .hidden { display: none !important; }
-    .sr-video {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-      pointer-events: none;
-    }
   </style>
 </head>
 <body>
@@ -389,7 +379,7 @@
 
         <label class="checkbox-row" style="border-top:none; padding-top:0;">
           <span>Landmark Overlay</span>
-          <input type="checkbox" id="overlayEnabled" />
+          <input type="checkbox" id="overlayEnabled" checked />
         </label>
 
         <button id="resetBtn" type="button" class="btn btn-block">Reset Session</button>
@@ -397,7 +387,7 @@
 
       <main class="panel">
         <div id="statusBanner" class="status-bar">
-          <span>Ready — Start webcam or upload an image</span>
+          <span>Loading face detection model...</span>
         </div>
 
         <div class="metrics">
@@ -425,14 +415,13 @@
 
         <section id="webcamSection">
           <div class="viewport">
-            <video id="rawVideo" autoplay playsinline muted class="sr-video"></video>
-            <img id="annotatedView" alt="Annotated webcam feed" class="hidden" />
+            <video id="rawVideo" autoplay playsinline muted class="hidden"></video>
+            <canvas id="overlayCanvas"></canvas>
             <span id="webcamPlaceholder" class="placeholder">Camera is off</span>
           </div>
-          <canvas id="captureCanvas" class="hidden"></canvas>
           <div class="toolbar">
             <div style="display:flex; gap:8px;">
-              <button id="startCamBtn" type="button" class="btn btn-primary">Start Camera</button>
+              <button id="startCamBtn" type="button" class="btn btn-primary" disabled>Start Camera</button>
               <button id="stopCamBtn" type="button" class="btn btn-danger" disabled>Stop Camera</button>
             </div>
           </div>
@@ -440,7 +429,7 @@
 
         <section id="imageSection" class="hidden">
           <div class="viewport">
-            <img id="uploadedResult" alt="Processed image" class="hidden" />
+            <canvas id="imageCanvas"></canvas>
             <span id="imagePlaceholder" class="placeholder">No image selected</span>
           </div>
           <div class="toolbar">
@@ -452,14 +441,50 @@
     </div>
   </div>
 
-  <script>
-    const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+  <script type="module">
+    import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const LEFT_EYE_IDXS = [33, 7, 163, 144, 145, 153];
+    const RIGHT_EYE_IDXS = [362, 382, 381, 380, 374, 373];
+    const MOUTH_IDXS = [61, 84, 17, 314, 405, 320, 307, 375];
+
+    const el = (id) => document.getElementById(id);
+
+    let faceLandmarker = null;
+    let currentRunningMode = "IMAGE";
     let stream = null;
     let running = false;
+    let rafId = null;
+    let lastVideoTime = -1;
     let lastBeepAt = 0;
     let audioCtx = null;
 
-    const el = (id) => document.getElementById(id);
+    const state = {
+      earCounter: 0,
+      yawnCounter: 0,
+      totalBlinks: 0,
+      totalYawns: 0,
+      drowsinessEvents: 0,
+      drowsy: false,
+      yawn: false,
+      earHistory: [],
+      marHistory: [],
+    };
+
+    function resetState() {
+      state.earCounter = 0;
+      state.yawnCounter = 0;
+      state.totalBlinks = 0;
+      state.totalYawns = 0;
+      state.drowsinessEvents = 0;
+      state.drowsy = false;
+      state.yawn = false;
+      state.earHistory = [];
+      state.marHistory = [];
+      el("mBlinks").textContent = "0";
+      el("mYawns").textContent = "0";
+      el("mEvents").textContent = "0";
+    }
 
     [
       ["earThresh", "earVal", (v) => Number(v).toFixed(2)],
@@ -472,20 +497,27 @@
       });
     });
 
-    el("tabWebcam").addEventListener("click", () => {
-      el("tabWebcam").classList.add("active");
-      el("tabImage").classList.remove("active");
-      el("webcamSection").classList.remove("hidden");
-      el("imageSection").classList.add("hidden");
-    });
+    function dist(a, b, w, h) {
+      const dx = (a.x - b.x) * w;
+      const dy = (a.y - b.y) * h;
+      return Math.hypot(dx, dy);
+    }
 
-    el("tabImage").addEventListener("click", () => {
-      stopCamera();
-      el("tabImage").classList.add("active");
-      el("tabWebcam").classList.remove("active");
-      el("imageSection").classList.remove("hidden");
-      el("webcamSection").classList.add("hidden");
-    });
+    function calcEAR(landmarks, idxs, w, h) {
+      const p = idxs.map((i) => landmarks[i]);
+      const A = dist(p[1], p[5], w, h);
+      const B = dist(p[2], p[4], w, h);
+      const C = dist(p[0], p[3], w, h);
+      return C > 0 ? (A + B) / (2.0 * C) : 0.3;
+    }
+
+    function calcMAR(landmarks, idxs, w, h) {
+      const p = idxs.map((i) => landmarks[i]);
+      const A = dist(p[2], p[6], w, h);
+      const B = dist(p[3], p[5], w, h);
+      const C = dist(p[0], p[4], w, h);
+      return C > 0 ? (A + B) / (2.0 * C) : 0.3;
+    }
 
     function playBeep() {
       if (!el("audioEnabled").checked) return;
@@ -506,22 +538,39 @@
       } catch (_) {}
     }
 
-    function updateMetrics(data) {
-      el("mEar").textContent = data.ear.toFixed(3);
-      el("mMar").textContent = data.mar.toFixed(3);
-      el("mBlinks").textContent = data.total_blinks;
-      el("mYawns").textContent = data.total_yawns;
-      el("mEvents").textContent = data.drowsiness_events;
+    function drawLandmarks(ctx, landmarks, w, h) {
+      ctx.fillStyle = "#22c55e";
+      for (const idx of [...LEFT_EYE_IDXS, ...RIGHT_EYE_IDXS]) {
+        const pt = landmarks[idx];
+        ctx.beginPath();
+        ctx.arc(pt.x * w, pt.y * h, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ef4444";
+      for (const idx of MOUTH_IDXS) {
+        const pt = landmarks[idx];
+        ctx.beginPath();
+        ctx.arc(pt.x * w, pt.y * h, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function updateHUD(faceDetected, ear, mar) {
+      el("mEar").textContent = ear.toFixed(3);
+      el("mMar").textContent = mar.toFixed(3);
+      el("mBlinks").textContent = state.totalBlinks;
+      el("mYawns").textContent = state.totalYawns;
+      el("mEvents").textContent = state.drowsinessEvents;
 
       const banner = el("statusBanner");
       banner.className = "status-bar";
-      if (!data.face_detected) {
+      if (!faceDetected) {
         banner.textContent = "No face detected";
-      } else if (data.drowsy) {
+      } else if (state.drowsy) {
         banner.classList.add("danger");
         banner.textContent = "Drowsiness Detected";
         playBeep();
-      } else if (data.yawn) {
+      } else if (state.yawn) {
         banner.classList.add("warn");
         banner.textContent = "Yawning Detected";
         playBeep();
@@ -531,64 +580,126 @@
       }
     }
 
-    function currentConfig() {
-      return {
-        session_id: sessionId,
-        ear_thresh: parseFloat(el("earThresh").value),
-        mar_thresh: parseFloat(el("marThresh").value),
-        consec_frames: parseInt(el("consecFrames").value, 10),
-        yawn_frames: parseInt(el("yawnFrames").value, 10),
-      };
+    function evaluateLandmarks(result, w, h, singleShot = false) {
+      const earThresh = parseFloat(el("earThresh").value);
+      const marThresh = parseFloat(el("marThresh").value);
+      const consecFrames = singleShot ? 1 : parseInt(el("consecFrames").value, 10);
+      const yawnFrames = singleShot ? 1 : parseInt(el("yawnFrames").value, 10);
+
+      const landmarks = result.faceLandmarks && result.faceLandmarks[0];
+      if (!landmarks) {
+        if (!singleShot) {
+          state.earCounter = 0;
+          state.yawnCounter = 0;
+          state.drowsy = false;
+          state.yawn = false;
+        }
+        return { faceDetected: false, ear: 0.3, mar: 0.3, landmarks: null };
+      }
+
+      const ear = (calcEAR(landmarks, LEFT_EYE_IDXS, w, h) + calcEAR(landmarks, RIGHT_EYE_IDXS, w, h)) / 2.0;
+      const mar = calcMAR(landmarks, MOUTH_IDXS, w, h);
+
+      if (singleShot) {
+        state.drowsy = ear < earThresh;
+        state.yawn = mar > marThresh;
+        return { faceDetected: true, ear, mar, landmarks };
+      }
+
+      state.earHistory.push(ear);
+      state.marHistory.push(mar);
+      if (state.earHistory.length > 30) state.earHistory.shift();
+      if (state.marHistory.length > 30) state.marHistory.shift();
+
+      const avgEar = state.earHistory.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, state.earHistory.length);
+      const avgMar = state.marHistory.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, state.marHistory.length);
+
+      if (avgEar < earThresh) {
+        state.earCounter += 1;
+        if (state.earCounter >= consecFrames) {
+          if (!state.drowsy) state.drowsinessEvents += 1;
+          state.drowsy = true;
+        }
+      } else {
+        if (state.earCounter > 0 && state.drowsy) state.totalBlinks += 1;
+        state.earCounter = 0;
+        state.drowsy = false;
+      }
+
+      if (avgMar > marThresh) {
+        state.yawnCounter += 1;
+        if (state.yawnCounter >= yawnFrames) {
+          if (!state.yawn) state.totalYawns += 1;
+          state.yawn = true;
+        }
+      } else {
+        state.yawnCounter = 0;
+        state.yawn = false;
+      }
+
+      return { faceDetected: true, ear, mar, landmarks };
     }
 
-    async function processLoop() {
-      if (!running) return;
-      let nextDelay = 180;
-      const video = el("rawVideo");
-      const canvas = el("captureCanvas");
-      if (video.readyState >= 2) {
-        const showOverlay = el("overlayEnabled").checked;
-        if (showOverlay) {
-          video.classList.add("sr-video");
-        } else {
-          video.classList.remove("sr-video");
-          el("annotatedView").classList.add("hidden");
-        }
-
-        const w = 400;
-        const h = Math.round((video.videoHeight / video.videoWidth) * w) || 300;
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext("2d").drawImage(video, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.65);
-
+    async function initModel() {
+      const banner = el("statusBanner");
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        const modelUrl =
+          "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
         try {
-          const res = await fetch("/api/process_frame", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: dataUrl, return_image: showOverlay, ...currentConfig() }),
+          faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
+            runningMode: "IMAGE",
+            numFaces: 1,
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (showOverlay && data.image) {
-              el("annotatedView").src = data.image;
-              el("annotatedView").classList.remove("hidden");
-            }
-            el("webcamPlaceholder").classList.add("hidden");
-            updateMetrics(data);
-          } else {
-            el("statusBanner").className = "status-bar warn";
-            el("statusBanner").textContent = "Server error (" + res.status + ") — retrying...";
-            nextDelay = 1000;
-          }
-        } catch (err) {
-          console.error(err);
-          el("statusBanner").className = "status-bar warn";
-          el("statusBanner").textContent = "Connecting to server — retrying...";
-          nextDelay = 1000;
+        } catch (_) {
+          faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
+            runningMode: "IMAGE",
+            numFaces: 1,
+          });
         }
+        banner.textContent = "Ready — Start webcam or upload an image";
+        el("startCamBtn").disabled = false;
+        if (el("imageInput").files.length) el("analyzeImgBtn").disabled = false;
+      } catch (err) {
+        banner.className = "status-bar danger";
+        banner.textContent = "Failed to load MediaPipe model: " + (err.message || err);
       }
-      if (running) setTimeout(processLoop, nextDelay);
+    }
+
+    async function setMode(mode) {
+      if (faceLandmarker && currentRunningMode !== mode) {
+        await faceLandmarker.setOptions({ runningMode: mode });
+        currentRunningMode = mode;
+      }
+    }
+
+    function videoLoop() {
+      if (!running) return;
+      const video = el("rawVideo");
+      const canvas = el("overlayCanvas");
+      if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const w = video.videoWidth || 640;
+        const h = video.videoHeight || 480;
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, w, h);
+
+        const result = faceLandmarker.detectForVideo(video, performance.now());
+        const { faceDetected, ear, mar, landmarks } = evaluateLandmarks(result, w, h, false);
+        if (faceDetected && el("overlayEnabled").checked) {
+          drawLandmarks(ctx, landmarks, w, h);
+        }
+        updateHUD(faceDetected, ear, mar);
+      }
+      rafId = requestAnimationFrame(videoLoop);
     }
 
     el("startCamBtn").addEventListener("click", async () => {
@@ -598,28 +709,26 @@
         banner.textContent = "Camera API requires HTTPS (or localhost).";
         return;
       }
-
       try {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
             audio: false,
           });
-        } catch (constraintErr) {
+        } catch (_) {
           stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         }
-
+        await setMode("VIDEO");
         const video = el("rawVideo");
         video.srcObject = stream;
         await video.play();
-        video.classList.remove("sr-video");
+        video.classList.remove("hidden");
         el("webcamPlaceholder").classList.add("hidden");
+        lastVideoTime = -1;
         running = true;
         el("startCamBtn").disabled = true;
         el("stopCamBtn").disabled = false;
-        banner.className = "status-bar";
-        banner.textContent = "Starting camera...";
-        processLoop();
+        videoLoop();
       } catch (err) {
         banner.className = "status-bar danger";
         if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
@@ -636,58 +745,78 @@
 
     function stopCamera() {
       running = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
         stream = null;
       }
-      el("rawVideo").classList.add("sr-video");
-      el("annotatedView").classList.add("hidden");
+      const video = el("rawVideo");
+      video.srcObject = null;
+      video.classList.add("hidden");
+      const canvas = el("overlayCanvas");
+      canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       el("webcamPlaceholder").classList.remove("hidden");
-      el("startCamBtn").disabled = false;
+      el("startCamBtn").disabled = !faceLandmarker;
       el("stopCamBtn").disabled = true;
     }
 
     el("stopCamBtn").addEventListener("click", stopCamera);
 
+    el("tabWebcam").addEventListener("click", () => {
+      el("tabWebcam").classList.add("active");
+      el("tabImage").classList.remove("active");
+      el("webcamSection").classList.remove("hidden");
+      el("imageSection").classList.add("hidden");
+    });
+
+    el("tabImage").addEventListener("click", () => {
+      stopCamera();
+      el("tabImage").classList.add("active");
+      el("tabWebcam").classList.remove("active");
+      el("imageSection").classList.remove("hidden");
+      el("webcamSection").classList.add("hidden");
+    });
+
     el("imageInput").addEventListener("change", () => {
-      el("analyzeImgBtn").disabled = !el("imageInput").files.length;
+      el("analyzeImgBtn").disabled = !faceLandmarker || !el("imageInput").files.length;
     });
 
     el("analyzeImgBtn").addEventListener("click", async () => {
       const file = el("imageInput").files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append("file", file);
-      const cfg = currentConfig();
-      Object.entries(cfg).forEach(([k, v]) => fd.append(k, String(v)));
-
-      el("analyzeImgBtn").disabled = true;
-      try {
-        const res = await fetch("/api/process_frame", { method: "POST", body: fd });
-        const data = await res.json();
-        if (res.ok) {
-          el("uploadedResult").src = data.image;
-          el("uploadedResult").classList.remove("hidden");
-          el("imagePlaceholder").classList.add("hidden");
-          updateMetrics(data);
+      if (!file || !faceLandmarker) return;
+      await setMode("IMAGE");
+      const img = new Image();
+      img.onload = () => {
+        const canvas = el("imageCanvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const result = faceLandmarker.detect(img);
+        const { faceDetected, ear, mar, landmarks } = evaluateLandmarks(
+          result,
+          img.naturalWidth,
+          img.naturalHeight,
+          true
+        );
+        if (faceDetected && el("overlayEnabled").checked) {
+          drawLandmarks(ctx, landmarks, img.naturalWidth, img.naturalHeight);
         }
-      } finally {
-        el("analyzeImgBtn").disabled = false;
-      }
+        el("imagePlaceholder").classList.add("hidden");
+        updateHUD(faceDetected, ear, mar);
+        URL.revokeObjectURL(img.src);
+      };
+      img.src = URL.createObjectURL(file);
     });
 
-    el("resetBtn").addEventListener("click", async () => {
-      await fetch("/api/reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId }),
-      });
-      el("mBlinks").textContent = "0";
-      el("mYawns").textContent = "0";
-      el("mEvents").textContent = "0";
+    el("resetBtn").addEventListener("click", () => {
+      resetState();
       el("statusBanner").className = "status-bar";
       el("statusBanner").textContent = "Session reset";
     });
+
+    initModel();
   </script>
 </body>
 </html>
