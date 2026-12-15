@@ -1,9 +1,3 @@
----
-Driver Monitor System
-sdk: docker
-app_port: 7860
----
-
 # Drowsiness Detection (Driver Monitor System)
 
 A Python computer-vision project that estimates eye and mouth movement from facial landmarks to flag possible drowsiness and yawning. It includes a responsive **Flask** web interface for live browser webcam and image uploads (ready for free deployment on Render), a standalone OpenCV webcam application, and tools for reviewing saved session data.
