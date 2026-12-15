@@ -13,7 +13,7 @@ from datetime import datetime
 from collections import deque
 
 class StandaloneDrowsinessDetector:
-    def __init__(self):
+    def __init__(self, refine_landmarks: bool = True):
         print("Initializing Offline Drowsiness Detection System...")
         
         # Initialize MediaPipe
@@ -21,7 +21,7 @@ class StandaloneDrowsinessDetector:
         self.mp_drawing = mp.solutions.drawing_utils
         self.face_mesh = self.mp_face_mesh.FaceMesh(
             max_num_faces=1,
-            refine_landmarks=True,
+            refine_landmarks=refine_landmarks,
             min_detection_confidence=0.7,
             min_tracking_confidence=0.5
         )

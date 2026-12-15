@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Driver Drowsiness Detection</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23111827'/></svg>" />
   <style>
     :root {
       --bg: #f8f9fa;
@@ -542,6 +543,7 @@
 
     async function processLoop() {
       if (!running) return;
+      let nextDelay = 180;
       const video = el("rawVideo");
       const canvas = el("captureCanvas");
       if (video.readyState >= 2) {
@@ -553,12 +555,12 @@
           el("annotatedView").classList.add("hidden");
         }
 
-        const w = 480;
-        const h = Math.round((video.videoHeight / video.videoWidth) * w) || 360;
+        const w = 400;
+        const h = Math.round((video.videoHeight / video.videoWidth) * w) || 300;
         canvas.width = w;
         canvas.height = h;
         canvas.getContext("2d").drawImage(video, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.65);
 
         try {
           const res = await fetch("/api/process_frame", {
@@ -574,12 +576,19 @@
             }
             el("webcamPlaceholder").classList.add("hidden");
             updateMetrics(data);
+          } else {
+            el("statusBanner").className = "status-bar warn";
+            el("statusBanner").textContent = "Server error (" + res.status + ") — retrying...";
+            nextDelay = 1000;
           }
         } catch (err) {
           console.error(err);
+          el("statusBanner").className = "status-bar warn";
+          el("statusBanner").textContent = "Connecting to server — retrying...";
+          nextDelay = 1000;
         }
       }
-      if (running) setTimeout(processLoop, 150);
+      if (running) setTimeout(processLoop, nextDelay);
     }
 
     el("startCamBtn").addEventListener("click", async () => {

@@ -1,5 +1,9 @@
 import base64
 import os
+
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
 import threading
 import time
 from collections import OrderedDict, deque
@@ -22,7 +26,7 @@ def add_permissions_headers(response):
 
 # Shared detector provides a single MediaPipe FaceMesh instance and landmark math
 # to stay well within Render free tier's 512 MB RAM limit.
-_detector = StandaloneDrowsinessDetector()
+_detector = StandaloneDrowsinessDetector(refine_landmarks=False)
 _face_mesh_lock = threading.Lock()
 
 MAX_SESSIONS = 50
@@ -183,6 +187,11 @@ def index():
 @app.route("/health")
 def health():
     return jsonify({"status": "ok"})
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return ("", 204)
 
 
 @app.route("/api/process_frame", methods=["POST"])
